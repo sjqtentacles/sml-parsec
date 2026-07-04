@@ -349,6 +349,44 @@ fun runExprTests () =
                    (okEq (op =) (runParser (spaces >> (delay nexpr <* eof)) "--5", 5))
   in () end
 
+(* ---- numeric-boundary tests: overflow safety + cross-compiler determinism ----
+   The old `integer` did `valOf (Int.fromString ...)`, which on a huge literal
+   raised an uncaught Overflow under MLton (fixed-width int) while Poly/ML
+   (arbitrary-precision int) silently succeeded -- breaking both the `result`
+   contract and the ecosystem's "deterministic across MLton and Poly/ML"
+   guarantee. `integer` must now always return a *result* (never raise);
+   `integerInf` must parse arbitrary-precision integers losslessly and
+   identically on both compilers. *)
+fun runNumericTests () =
+  let
+    val () = section "numeric boundaries"
+    val big63 = "9223372036854775808"  (* 2^63: overflows a signed 64-bit int *)
+    val big40 = "1234567890123456789012345678901234567890"
+    fun noRaise th = (ignore (th ()); true) handle _ => false
+
+    (* `integer` must not crash on out-of-range input: it yields Ok or Err. *)
+    val () = check "integer: 2^63 returns a result, never raises"
+                   (noRaise (fn () => case runParser integer big63 of
+                                          Ok _ => () | Err _ => ()))
+    val () = check "integer: 40-digit returns a result, never raises"
+                   (noRaise (fn () => case runParser integer big40 of
+                                          Ok _ => () | Err _ => ()))
+    (* normal-range integers still parse to the expected int. *)
+    val () = check "integer: 42" (okEq (op =) (runParser integer "42", 42))
+    val () = check "integer: ~7" (okEq (op =) (runParser integer "-7", ~7))
+
+    (* integerInf: arbitrary precision, lossless and identical on both compilers. *)
+    val () = check "integerInf: 2^63 parses losslessly"
+                   (okEq (op =) (runParser integerInf big63,
+                                 valOf (IntInf.fromString big63)))
+    val () = check "integerInf: 40-digit parses losslessly"
+                   (okEq (op =) (runParser integerInf big40,
+                                 valOf (IntInf.fromString big40)))
+    val () = check "integerInf: negative"
+                   (okEq (op =) (runParser integerInf "-42", ~42 : IntInf.int))
+    val () = check "integerInf: rejects non-digit" (isErr (runParser integerInf "x"))
+  in () end
+
 fun run () =
   let
     val pInt = makeExpr ()
@@ -456,6 +494,7 @@ fun run () =
     val () = runAliasTests ()
     val () = runLexerTests ()
     val () = runExprTests ()
+    val () = runNumericTests ()
   in
     Harness.run ()
   end

@@ -117,6 +117,19 @@ The sources are shared via an [ML Basis](http://mlton.org/MLBasis) (`.mlb`)
 file. MLton consumes it natively; for Poly/ML the test target simply `use`s
 the sources in order.
 
+### Integers and cross-compiler determinism
+
+MLton's default `int` is fixed width (32-bit here) while Poly/ML's is
+arbitrary precision, so a naive digit-to-`int` conversion diverges on large
+values — it raises `Overflow` under MLton but succeeds under Poly/ML. To keep
+parsing deterministic across compilers:
+
+- **`integerInf : IntInf.int parser`** parses arbitrary-precision integers
+  exactly, never overflows, and yields the same value on both compilers. Prefer
+  it for any input that may exceed the host `Int` range (ids, timestamps, …).
+- **`integer : int parser`** is a convenience that narrows to the host `int`;
+  an out-of-range literal fails the parse (returns `Err`) rather than raising.
+
 ## Building and testing
 
 ```sh
@@ -304,7 +317,8 @@ val TP.Ok n =
   `endBy`, `endBy1`, `sepEndBy`, `sepEndBy1`, `between`, `chainl1`, `chainr1`,
   `chainl`, `chainr`, `delay`
 - Character layer (`CharParsec`): all of the above plus `anyChar`, `char`,
-  `string`, `oneOf`, `noneOf`, `digit`, `letter`, `spaces`, `integer`, a
+  `string`, `oneOf`, `noneOf`, `digit`, `letter`, `spaces`, `integerInf`
+  (arbitrary precision), `integer` (host `int`), a
   `string`-based `runParser`, and the lexer kit: `lexeme` (= `token`), `symbol`,
   `parens`, `brackets`, `braces`, `identifier`, `keyword`, `commaSep`,
   `commaSep1`, `semiSep`, `semiSep1`, and the full-input `parse` driver
