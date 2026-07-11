@@ -326,6 +326,23 @@ val TP.Ok n =
   `buildExpressionParser`, `assoc`, `operator` (`Infix` / `Prefix` / `Postfix`)
 - Streams: `CharStream`, `ListStream` (functor)
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+parses a function-call argument list, evaluates a `let`-bound arithmetic
+expression built with the precedence-table expression parser, and reports a
+malformed-input parse error with its source position (output is byte-identical
+under MLton and Poly/ML):
+
+```
+sml-parsec demo
+================
+
+call:   sum(...) parsed -> name="sum", args=[1, 2, 3, 42]
+let:    total = 11
+bad:    parse error at line 1, column 5: expected digit or '('
+```
+
 ## Project layout
 
 ```
