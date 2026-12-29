@@ -208,6 +208,63 @@ fun runCombinatorTests () =
                    (okEq (op =) (runParser (option 99 integer) "abc", 99))
     val () = check "option uses parsed value"
                    (okEq (op =) (runParser (option 99 integer) "7", 7))
+
+    (* choice reports what its alternatives expected *)
+    fun errStr r = case r of Err e => errorToString e | Ok _ => "Ok"
+    val () = checkString "choice error lists every alternative"
+                   ("parse error at line 1, column 1: expected 'a' or 'b' or 'c'",
+                    errStr (runParser abc "z"))
+    val () = checkString "choice of one keeps its label"
+                   ("parse error at line 1, column 1: expected digit",
+                    errStr (runParser (choice [digit]) "z"))
+    val () = checkString "choice keeps an explicit fail message"
+                   ("parse error at line 1, column 1: boom",
+                    errStr (runParser (choice [char #"a", fail "boom"]) "z"))
+    val () = checkString "choice of nothing fails"
+                   ("parse error at line 1, column 1: no alternative matched",
+                    errStr (runParser (choice [] : char parser) "z"))
+
+    (* merged errors list each label once, in first-seen order *)
+    val () = checkString "duplicate expected labels are merged"
+                   ("parse error at line 1, column 1: expected digit",
+                    errStr (runParser ((digit >> char #"a") <|> (digit >> char #"b")) "x"))
+    val () = checkString "label order is kept when merging"
+                   ("parse error at line 1, column 1: expected letter or digit or 'x'",
+                    errStr (runParser (choice [letter, digit, letter, char #"x", digit]) "?"))
+
+    (* iterations that consume nothing end the repetition *)
+    val word = implode <$> many letter
+    val cat = spaces >> return (op ^)
+    val () = checkString "manyTill: empty item, no terminator -> end's error"
+                   ("parse error at line 1, column 1: expected ';'",
+                    errStr (runParser (manyTill (many digit) (char #";")) "abc"))
+    val () = checkString "manyTill: empty item after progress -> end's error"
+                   ("parse error at line 1, column 3: expected ';'",
+                    errStr (runParser (manyTill (many digit) (char #";")) "12abc"))
+    val () = check "manyTill: failure after progress stays committed"
+                   (isErr (runParser (manyTill (many digit) (char #";") <|> return [])
+                                     "12abc"))
+    val () = check "manyTill: possibly-empty item still reaches terminator"
+                   (okEq (op =) (runParser (List.map implode <$> manyTill (many digit) (char #";"))
+                                           "12;", ["12"]))
+    val () = checkStringList "sepEndBy: empty item and separator"
+                   ([""], case runParser (sepEndBy word spaces) "1" of
+                              Ok ws => ws | Err _ => ["Err"])
+    val () = checkStringList "sepEndBy: stops after the last real item"
+                   (["ab", "cd"], case runParser (sepEndBy word spaces) "ab cd1" of
+                                      Ok ws => ws | Err _ => ["Err"])
+    val () = checkStringList "sepEndBy: empty items between real separators"
+                   (["a", "", "b", ""],
+                    case runParser (sepEndBy word (char #",")) "a,,b," of
+                        Ok ws => ws | Err _ => ["Err"])
+    val () = check "chainl1: empty term and operator"
+                   (okEq (op =) (runParser (chainl1 word cat) "1", ""))
+    val () = check "chainl1: stops after the last real term"
+                   (okEq (op =) (runParser (chainl1 word cat) "ab cd1", "abcd"))
+    val () = check "chainr1: empty term and operator"
+                   (okEq (op =) (runParser (chainr1 word cat) "1", ""))
+    val () = check "chainr1: stops after the last real term"
+                   (okEq (op =) (runParser (chainr1 word cat) "ab cd1", "abcd"))
   in () end
 
 (* ---- zero-fixity ergonomics: a grammar written with ONLY named aliases ----
