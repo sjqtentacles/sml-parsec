@@ -50,22 +50,15 @@ struct
   fun mkErr (p : pos) (exp : string list) (m : string option) : error =
       { pos = p, expected = exp, msg = m }
 
-  (* Set union of two label lists, in order of first appearance. *)
-  fun unionLabels (xs, ys : string list) =
-      List.rev
-        (List.foldl
-           (fn (y, acc) =>
-              if List.exists (fn x => x = y) acc then acc else y :: acc)
-           [] (xs @ ys))
-
-  (* Merge two errors, keeping the one that reached further; union expected
-     sets when they are at the same position. *)
+  (* Merge two errors, keeping the one that reached further; join expected
+     sets when they are at the same position. This runs on every failed
+     alternative, so repeated labels are left for `runParser` to drop. *)
   fun mergeErr (e1 : error) (e2 : error) : error =
       let val o1 = #off (#pos e1) and o2 = #off (#pos e2)
       in if o1 > o2 then e1
          else if o2 > o1 then e2
          else { pos = #pos e1,
-                expected = unionLabels (#expected e1, #expected e2),
+                expected = (#expected e1) @ (#expected e2),
                 msg = case #msg e1 of SOME _ => #msg e1 | NONE => #msg e2 }
       end
 
@@ -287,12 +280,22 @@ struct
 
   (* ---- driver ---- *)
 
+  (* Keep the first occurrence of each expected label. *)
+  fun distinctLabels ({ pos, expected, msg } : error) : error =
+      { pos = pos, msg = msg,
+        expected =
+          List.rev
+            (List.foldl
+               (fn (x, acc) =>
+                  if List.exists (fn y => y = x) acc then acc else x :: acc)
+               [] expected) }
+
   fun runParser p s0 =
       (case p s0 of
            Empty (OkR (a, _)) => Ok a
          | Consumed (OkR (a, _)) => Ok a
-         | Empty (ErrR e) => Err e
-         | Consumed (ErrR e) => Err e)
+         | Empty (ErrR e) => Err (distinctLabels e)
+         | Consumed (ErrR e) => Err (distinctLabels e))
 
   fun errorToString (e : error) =
       let
